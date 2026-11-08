@@ -30,22 +30,22 @@ Before a release build:
 
 1. Check release tags in `PatchMon/PatchMon`, not just commits on `main`.
 2. Fetch the applicable release tag explicitly, for example:
-   `git fetch --no-tags https://github.com/PatchMon/PatchMon.git refs/tags/v2.1.7:refs/tags/v2.1.7`.
+   `git fetch --no-tags https://github.com/PatchMon/PatchMon.git refs/tags/v2.1.8:refs/tags/v2.1.8`.
    Stop and investigate any conflicting local tag; do not force-replace it.
-3. Verify `git merge-base --is-ancestor v2.1.7 HEAD` succeeds and check
+3. Verify `git merge-base --is-ancestor v2.1.8 HEAD` succeeds and check
    `git describe --tags --abbrev=0`. Do not label code as a release it does not
    contain, or keep using an older base version after merging the new release.
 4. Set `NB_BUILD` for that upstream release. Review `AGENT_VERSION` separately;
    update it when agent changes are included, not just because the server changed.
 5. Build with the verified base version and a full versioned image tag, for
-   example `mise exec -- ./docker/build.sh --version 2.1.7 --tag 2.1.7-nb1`.
+   example `mise exec -- ./docker/build.sh --version 2.1.8 --tag 2.1.8-nb1`.
    Check the running server and bundled agent versions before deployment.
 
 Default builds need no extra options:
 
 ```sh
 mise exec -- make -C agent-source-code build
-mise exec -- ./docker/build.sh --version 2.1.6 --tag local
+mise exec -- ./docker/build.sh --tag local
 ```
 
 To deliberately test another complete agent version without changing the pin:
@@ -77,8 +77,30 @@ carry the intended agent version; the pin does not rewrite existing binaries.
 
 ## Deployment and rollback
 
-No migration, agent protocol change, configuration change, or forced agent
-rollout is required. The server already advertises the bundled binary's stamped
+### Upstream 2.1.8 security release
+
+- Merge the upstream `v2.1.8` tag; server `NB_BUILD=1` and agent
+  `AGENT_VERSION=2.1.8~nb1` identify the first fork builds on this release.
+  Publish the image as `patchmon-nb:2.1.8-nb1`, not an unqualified `nb1` tag.
+- This release includes the upstream mitigation for CVE-2026-109518. The new
+  `apt_disable_retries` setting defaults to true; updated agents pass
+  `Acquire::Retries=0` to covered APT patch commands. See the operator guide for
+  coverage limits, including Univention Patch all and compliance scanner installs.
+- Deploy the server and update installed agents to `2.1.8~nb1`. Replacing the
+  server container alone does not update agents or apply their mitigation.
+  Older agents remain compatible but do not gain this security fix.
+- Migration `000063` adds the setting with a secure default. Older servers omit
+  the setting, leaving updated agents' local value unchanged; a missing local
+  key defaults to disabling retries.
+- Rolling agents back to a version before this fix loses the mitigation. Normal
+  agent downgrade protections still apply; lowering the pin is not a rollback
+  procedure.
+
+### Independent-versioning tooling change
+
+The independent-versioning tooling itself requires no migration, agent protocol
+change, configuration change, or forced agent rollout. The server already
+advertises the bundled binary's stamped
 version as the agent's update target, rather than its own server version.
 Installed `2.1.6~nb3` agents therefore remain current when a newer server bundles
 that same agent version. Older installed agents can still update normally.
