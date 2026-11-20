@@ -77,6 +77,19 @@ carry the intended agent version; the pin does not rewrite existing binaries.
 
 ## Deployment and rollback
 
+### Fork build 2.1.8~nb3
+
+- Includes upstream `main` through `256ef52e`, beyond the `v2.1.8` tag.
+  The server image tag is `2.1.8-nb3`; the bundled agent version is `2.1.8~nb2`.
+- Build with Go 1.26.11, which fixes GO-2026-6859 in the HTTP server.
+- Back up PostgreSQL before upgrading. Migration `000064` adds `install_state`
+  and marks existing installs with users as having completed first-run setup.
+- To roll back to `2.1.8~nb2`, stop the server before running `migrate down`
+  from this build's `server-source-code/cmd/migrate` against the deployment
+  database. Verify schema version 63 is clean before starting the previous
+  image. The down migration removes only `install_state`; an image swap alone
+  is not enough because the old image cannot read migration 64.
+
 ### Upstream 2.1.8 security release
 
 - Merge the upstream `v2.1.8` tag; server `NB_BUILD=1` and agent
