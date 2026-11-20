@@ -11,7 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Hosts from "../../pages/Hosts";
 import { dashboardAPI } from "../../utils/api";
 
-const patchAccess = vi.hoisted(() => ({ manage: false, enabled: true }));
+const patchAccess = vi.hoisted(() => ({
+	manage: false,
+	enabled: true,
+	hosts: false,
+}));
 
 vi.mock("../../utils/api", async (importOriginal) => {
 	const actual = await importOriginal();
@@ -95,6 +99,7 @@ const openFilters = async () => {
 beforeEach(() => {
 	patchAccess.manage = false;
 	patchAccess.enabled = true;
+	patchAccess.hosts = false;
 	dashboardAPI.getHosts.mockClear();
 	localStorage.clear();
 	vi.stubGlobal(
@@ -342,10 +347,33 @@ describe("existing deep links into /hosts still apply", () => {
 });
 vi.mock("../../contexts/AuthContext", () => ({
 	useAuth: () => ({
+		canManageHosts: () => patchAccess.hosts,
 		canManagePatching: () => patchAccess.manage,
 		hasModule: () => patchAccess.enabled,
 	}),
 }));
+
+describe("Hosts reboot selection permission", () => {
+	it("shows Reboot Selected with host permission even without patching access", async () => {
+		patchAccess.hosts = true;
+		patchAccess.enabled = false;
+		renderAt("/hosts?selected=h1&filter=selected");
+		expect(
+			await screen.findByRole("button", { name: "Reboot Selected" }),
+		).toBeEnabled();
+		expect(
+			screen.queryByRole("button", { name: "Patch Selected" }),
+		).not.toBeInTheDocument();
+	});
+	it("hides Reboot Selected without host permission, even with patching access", async () => {
+		patchAccess.manage = true;
+		renderAt("/hosts?selected=h1&filter=selected");
+		await screen.findByRole("button", { name: "Patch Selected" });
+		expect(
+			screen.queryByRole("button", { name: "Reboot Selected" }),
+		).not.toBeInTheDocument();
+	});
+});
 
 describe("Hosts patch selection permission", () => {
 	it("shows Patch Selected for a permitted selection", async () => {

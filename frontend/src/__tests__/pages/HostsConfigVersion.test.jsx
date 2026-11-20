@@ -12,7 +12,11 @@ import Hosts from "../../pages/Hosts";
 import { dashboardAPI, userPreferencesAPI } from "../../utils/api";
 
 vi.mock("../../contexts/AuthContext", () => ({
-	useAuth: () => ({ canManagePatching: () => false, hasModule: () => true }),
+	useAuth: () => ({
+		canManageHosts: () => false,
+		canManagePatching: () => false,
+		hasModule: () => true,
+	}),
 }));
 
 const { HOSTS } = vi.hoisted(() => {

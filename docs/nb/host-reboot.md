@@ -204,7 +204,75 @@ explicit security evidence; a generic kernel mismatch is not sufficient.
 
 ## Scope boundaries
 
-- Manual, per-host reboot only; no automatic or bulk reboots in this first change.
+- The original change was manual, per-host reboot only. The selected-host action
+  below adds bulk manual requests; automatic reboots remain outside its scope.
 - No inbound connectivity requirement: use the existing outbound agent connection.
 - Creating these notes does not publish a release, push a branch, update agents,
   or authorize rebooting any machine.
+
+## Reboot Selected
+
+- The Hosts selection toolbar includes **Reboot Selected** for users with
+  `can_manage_hosts`. Patching permission and the patching module are not required.
+- Opening the review fixes the explicitly selected IDs, including off-page hosts.
+  Later selection/filter changes cannot add targets to that review. Each ID is
+  resolved through the existing scoped host, reboot-status and WebSocket-status
+  APIs rather than trusting the visible table or inferring support from a version.
+- The review lists names, IP addresses, reboot reasons and exclusions. Offline or
+  unsupported agents, active patch runs, active/unknown reboot requests and failed
+  availability checks are skipped. A pending-reboot flag is not required.
+- A downtime confirmation checkbox and a separate submit click are required.
+  Only the reviewed ready hosts are submitted, using the existing per-host POST
+  with explicit confirmation. Server and agent checks still apply at dispatch.
+  No server/agent protocol, schema, dependency or configuration change is needed.
+- Review and dispatch each process at most five hosts concurrently to limit
+  request fan-out. This is **not** a rolling reboot: no wait for recovery, quorum,
+  maintenance schedule or service-availability guarantee is provided.
+- The dialog reports requests sent, unconfirmed requests and skipped hosts
+  separately, with links to each host's live reboot status. A sent request is not
+  proof of acceptance or completion. Requests are never automatically retried.
+  Closing is disabled during submission. Leaving the page or clearing selection
+  stops unsent batches, but cannot cancel requests already sent.
+- Automated coverage uses fake APIs, including an Axios adapter exercising the
+  actual API helpers and response envelopes. It must not reboot real machines.
+
+### Verification: 13 November 2026
+
+- Frontend suite: 48 files passed, 640 tests passed and three existing skips.
+  Selected-reboot coverage includes fixed off-page selection, exclusions,
+  permissions, confirmation/cancellation, duplicate clicks, partial failures,
+  bounded concurrency, unmount behaviour and the real API helper contracts.
+- Root Biome check and the frontend production build passed. Existing mockup lint
+  warnings and the build's large-chunk warning remain unchanged.
+- Existing server reboot lifecycle, refusal and result-isolation tests passed
+  using a fake agent connection. The database-backed permission middleware test
+  skipped because `PATCHMON_TEST_DATABASE_URL` was not configured.
+- No live browser/agent reboot, deployment or release build was performed.
+
+### Fenrir deployment: 13 November 2026
+
+- Fetched upstream `v2.1.8` explicitly and verified it is an ancestor of `HEAD`.
+  Increased `NB_BUILD` to `2`; `AGENT_VERSION` remains `2.1.8~nb1`.
+- Built `ghcr.io/nblomquist/patchmon-nb:2.1.8-nb2` with `docker/build.sh`,
+  including the selected-reboot UI, both server architectures and ten bundled
+  agent targets. Transferred the image directly to Fenrir with `docker save/load`;
+  this tag was **not published to GHCR**.
+- Running Linux amd64 image ID:
+  `sha256:6279b0fabc613f167c834494b9a7b7bee87ce7ef33c4bbe4ea9f215ad9193b7e`.
+  Startup reports server `2.1.8~nb2`; the bundled native agent's `--version`
+  reports `2.1.8~nb1`. No agent service or reboot command was executed.
+- Before deployment, saved a PostgreSQL custom-format dump and stack files at
+  `/mnt/user/appdata/dockhand/deployment-backups/patchmon/20261113T134749Z-pre-2.1.8-nb2/`
+  on Fenrir, with private permissions. `pg_restore --list` validated the archive
+  structure. No queued, validating or running patch runs were present.
+- Updated only `NB_VERSION` in Dockhand's existing stack environment. Dockhand
+  deployment `12233` succeeded with pulling/building/forced recreation disabled.
+  Compose replaced the server and its dependent guacd container; PostgreSQL and
+  Redis retained their original container IDs, settings and storage.
+- Server, PostgreSQL, Redis and guacd are healthy. The health API reports database
+  and Redis OK; startup says migrations are already current. Served HTML and
+  JavaScript exactly match the local build, including the selected-reboot UI.
+  No authenticated browser interaction or real host reboot was performed.
+- Rollback: restore `NB_VERSION=2.1.8-nb1` and redeploy through Dockhand with image
+  pulling disabled. The prior local image and configuration backup are retained;
+  no schema rollback is needed for this UI-only change.

@@ -45,6 +45,7 @@ import {
 	ConfigVersionValue,
 } from "../components/host/HostIdentity";
 import HostPatchSelected from "../components/host/HostPatchSelected";
+import HostRebootSelected from "../components/host/HostRebootSelected";
 import InlineEdit from "../components/InlineEdit";
 import InlineMultiGroupEdit from "../components/InlineMultiGroupEdit";
 import InlineToggle from "../components/InlineToggle";
@@ -126,7 +127,7 @@ const fetchWsStatusBatches = async (apiIds) => {
 };
 
 const Hosts = () => {
-	const { canManagePatching, hasModule } = useAuth();
+	const { canManageHosts, canManagePatching, hasModule } = useAuth();
 	const hostGroupFilterId = useId();
 	const statusFilterId = useId();
 	const connectionFilterId = useId();
@@ -1910,6 +1911,9 @@ const Hosts = () => {
 								</span>
 								{canManagePatching() && hasModule("patching") && (
 									<HostPatchSelected selectedHostIds={selectedHosts} />
+								)}
+								{canManageHosts() && (
+									<HostRebootSelected selectedHostIds={selectedHosts} />
 								)}
 								<button
 									type="button"
