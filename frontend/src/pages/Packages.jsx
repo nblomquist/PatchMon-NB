@@ -34,6 +34,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { usePageRefresh } from "../hooks/usePageRefresh";
 import { dashboardAPI, packagesAPI } from "../utils/api";
+import { hostIsOpenWrt, OPENWRT_MANAGED } from "../utils/hostPlatform";
 import {
 	isPacmanHost,
 	PACMAN_SELECTED_PATCH_UNSUPPORTED,
@@ -458,6 +459,7 @@ const Packages = () => {
 		hostFilter &&
 		hostFilter !== "all" &&
 		isPacmanHost(hosts?.find((h) => h.id === hostFilter));
+	const isOpenWrt = hostIsOpenWrt(hosts?.find((h) => h.id === hostFilter));
 
 	const windowsInfoFor = (pkg) =>
 		windowsPatchInfo(
@@ -467,7 +469,7 @@ const Packages = () => {
 		);
 
 	const isPackageSelectable = (pkg) =>
-		!isWindowsHostFilter || windowsInfoFor(pkg).patchable;
+		!isOpenWrt && (!isWindowsHostFilter || windowsInfoFor(pkg).patchable);
 
 	// Packages are filtered, sorted, and paginated by the backend.
 	const filteredAndSortedPackages = useMemo(() => {
@@ -650,6 +652,8 @@ const Packages = () => {
 				const needsUpdates = (pkg.stats?.updatesNeeded || 0) > 0;
 
 				if (!needsUpdates) {
+					if (isOpenWrt)
+						return <span className="badge-secondary">No update reported</span>;
 					return pkg.packageHosts?.some(isPendingRestart) ? (
 						<span
 							className={RESTART_REQUIRED_BADGE.className}
@@ -796,6 +800,8 @@ const Packages = () => {
 						)}
 					</div>
 					<p className="text-sm text-secondary-600 dark:text-white mt-1">
+						{isOpenWrt &&
+							`${OPENWRT_MANAGED} Package candidates reflect the local apk index. `}
 						{isHostScoped
 							? "Every figure below counts this host only"
 							: "Manage package updates and security patches"}
@@ -824,7 +830,8 @@ const Packages = () => {
 						)}
 					{selectedPackages.length > 0 &&
 						canManageHosts() &&
-						!isPacmanHostFilter && (
+						!isPacmanHostFilter &&
+						!isOpenWrt && (
 							<button
 								type="button"
 								onClick={() => setShowPatchPackageMultiHostModal(true)}
@@ -841,21 +848,24 @@ const Packages = () => {
 								Patch selected ({selectedPackages.length})
 							</button>
 						)}
-					{hostFilter && hostFilter !== "all" && canManageHosts() && (
-						<button
-							type="button"
-							onClick={() => setShowPatchConfirmModal(true)}
-							className="btn-primary flex items-center gap-2"
-							title={
-								isWindowsHostFilter
-									? "Install pending Windows updates and winget app upgrades on this host"
-									: "Run system package updates on this host"
-							}
-						>
-							<Wrench className="h-4 w-4" />
-							Patch all
-						</button>
-					)}
+					{hostFilter &&
+						hostFilter !== "all" &&
+						!isOpenWrt &&
+						canManageHosts() && (
+							<button
+								type="button"
+								onClick={() => setShowPatchConfirmModal(true)}
+								className="btn-primary flex items-center gap-2"
+								title={
+									isWindowsHostFilter
+										? "Install pending Windows updates and winget app upgrades on this host"
+										: "Run system package updates on this host"
+								}
+							>
+								<Wrench className="h-4 w-4" />
+								Patch all
+							</button>
+						)}
 					<button
 						type="button"
 						onClick={() => handleRefresh()}
@@ -1201,6 +1211,12 @@ const Packages = () => {
 															const needsUpdates =
 																(pkg.stats?.updatesNeeded || 0) > 0;
 															if (!needsUpdates) {
+																if (isOpenWrt)
+																	return (
+																		<span className="badge-secondary text-xs">
+																			No update reported
+																		</span>
+																	);
 																return pkg.packageHosts?.some(
 																	isPendingRestart,
 																) ? (

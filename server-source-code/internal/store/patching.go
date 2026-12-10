@@ -90,10 +90,14 @@ const PacmanSelectedPatchUnsupported = "Arch Linux does not support partial upgr
 
 const OpenWrtPatchUnsupported = "OpenWrt updates are managed on the router"
 
+func isOpenWrt(osType string) bool {
+	return strings.EqualFold(strings.TrimSpace(osType), "openwrt")
+}
+
 // PatchRunRefusal is checked both when accepting a request and before dispatch.
 // Use the reported OS: older OpenWrt agents report the same manager as Alpine.
 func PatchRunRefusal(osType, packageManager *string, patchType string) string {
-	if osType != nil && strings.EqualFold(strings.TrimSpace(*osType), "openwrt") {
+	if osType != nil && isOpenWrt(*osType) {
 		return OpenWrtPatchUnsupported
 	}
 	if RefusesSelectedPatch(packageManager, patchType) {

@@ -1,3 +1,4 @@
+import { hostIsOpenWrt, OPENWRT_MANAGED } from "./hostPlatform";
 import {
 	isPacmanHost,
 	PACMAN_SELECTED_PATCH_UNSUPPORTED,
@@ -7,6 +8,7 @@ export const LINUX_DRY_RUN_PACKAGE_LIMIT = 5;
 export const WINDOWS_DRY_RUN_PACKAGE_LIMIT = 100;
 
 export const UNPATCHABLE_REASON_TEXT = {
+	openwrt: OPENWRT_MANAGED,
 	no_winget_id:
 		"Not patchable: this app was not found in winget. Update it with its own updater.",
 	not_pending: "Up to date",
@@ -221,6 +223,10 @@ export const partitionPatchableHosts = (hosts) => {
 	const patchable = [];
 	const unpatchable = [];
 	for (const h of hosts || []) {
+		if (hostIsOpenWrt(h)) {
+			unpatchable.push({ host: h, reason: "openwrt" });
+			continue;
+		}
 		if (isPacmanHost(h)) {
 			unpatchable.push({ host: h, reason: "pacman_partial_upgrade" });
 			continue;

@@ -1018,7 +1018,7 @@ const Dashboard = () => {
 							</div>
 							<div className="w-0 flex-1">
 								<p className="text-sm text-secondary-500 dark:text-white">
-									Up to date
+									No reported updates
 								</p>
 								<p className="text-xl font-semibold text-secondary-900 dark:text-white">
 									{stats.cards.upToDateHosts}

@@ -123,6 +123,11 @@ func TestPatchSelectionReadiness(t *testing.T) {
 	if reason := h.selectionReadiness(ctx, hosts.host); reason != "" {
 		t.Fatal(reason)
 	}
+	router := *hosts.host
+	router.OSType = "OpenWrt"
+	if reason := h.selectionReadiness(ctx, &router); reason != store.OpenWrtPatchUnsupported {
+		t.Fatalf("OpenWrt bulk selection: got %q", reason)
+	}
 	if reason := h.selectionReadiness(hostctx.WithEntry(ctx, &hostctx.Entry{Host: "another.example"}), hosts.host); reason == "" {
 		t.Fatal("wrong-scope agent accepted")
 	}

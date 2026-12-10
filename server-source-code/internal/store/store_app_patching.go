@@ -21,7 +21,3 @@ func StoreAppPatchability(patchable bool, reason, patchSource string, agentVersi
 	}
 	return true, ""
 }
-
-func (p *Patchability) applyStoreAppGate(agentVersion *string) {
-	p.Patchable, p.NotPatchableReason = StoreAppPatchability(p.Patchable, p.NotPatchableReason, p.PatchSource, agentVersion)
-}

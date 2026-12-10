@@ -1,5 +1,6 @@
 import { Activity, Package, RotateCcw, Wifi, WifiOff } from "lucide-react";
 import { formatRelativeTime } from "../utils/api";
+import { hostIsOpenWrt } from "../utils/hostPlatform";
 import { deriveReportingState } from "../utils/hostStatus";
 import Tooltip from "./ui/Tooltip";
 
@@ -253,6 +254,12 @@ const HostStatusPills = ({
 		updatesLabel = "No package data";
 		updatesTooltip =
 			"Package data will appear once the agent sends its first report.";
+	} else if (hostIsOpenWrt(host)) {
+		updatesVariant = updatesCount > 0 ? "warning" : "neutral";
+		updatesLabel =
+			updatesCount > 0 ? "Updates reported" : "No updates reported";
+		updatesTooltip =
+			"See the host for its last verified firmware release and package candidates from the local apk indexes.";
 	} else if (updateState === "security_required" || securityCount > 0) {
 		updatesVariant = "danger";
 		updatesLabel = "Security patches required";

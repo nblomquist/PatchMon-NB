@@ -55,6 +55,9 @@ import {
 import HostRebootControls, {
 	HostRebootBanner,
 } from "../components/host/HostRebootControls";
+import OpenWrtFirmware, {
+	openWrtFirmwareRow,
+} from "../components/host/OpenWrtFirmware";
 import InlineEdit from "../components/InlineEdit";
 import InlineMultiGroupEdit from "../components/InlineMultiGroupEdit";
 import { PackageListDisplay } from "../components/PackageListDisplay";
@@ -85,6 +88,7 @@ import { complianceAPI } from "../utils/complianceApi";
 import { shortImageId } from "../utils/docker";
 import {
 	hostIsFreeBSD,
+	hostIsOpenWrt,
 	hostIsWindows,
 	showsSELinuxStatus,
 } from "../utils/hostPlatform";
@@ -348,6 +352,8 @@ const HostDetail = () => {
 	}, [host]);
 
 	const isWindowsHost = hostIsWindows(host);
+	const isOpenWrt = hostIsOpenWrt(host);
+	const firmwareRow = isOpenWrt ? openWrtFirmwareRow(host) : undefined;
 	const remoteAccessTabs = getRemoteAccessTabs({
 		isWindowsHost,
 		canUseRemoteAccess: canUseRemoteAccess(),
@@ -1971,7 +1977,7 @@ const HostDetail = () => {
 							<span className="hidden sm:inline">Fetch Report</span>
 							<span className="sm:hidden">Fetch</span>
 						</button>
-						{canManageHosts() && (
+						{canManageHosts() && !isOpenWrt && (
 							<button
 								type="button"
 								onClick={() => setShowPatchConfirmModal(true)}
@@ -2046,6 +2052,13 @@ const HostDetail = () => {
 			/>
 
 			<HostRebootBanner host={host} connected={Boolean(wsStatus?.connected)} />
+			{isOpenWrt && (
+				<OpenWrtFirmware
+					version={host.os_version}
+					row={firmwareRow}
+					now={tickNow}
+				/>
+			)}
 
 			{/* Package Statistics Cards */}
 			<div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -2062,7 +2075,9 @@ const HostDetail = () => {
 								Total Installed
 							</p>
 							<p className="text-xl font-semibold text-secondary-900 dark:text-white">
-								{host.stats.total_packages}
+								{firmwareRow
+									? Math.max(0, host.stats.total_packages - 1)
+									: host.stats.total_packages}
 							</p>
 						</div>
 					</div>
@@ -2078,10 +2093,12 @@ const HostDetail = () => {
 						<Clock className="h-5 w-5 text-warning-600 mr-2" />
 						<div>
 							<p className="text-sm text-secondary-500 dark:text-white">
-								Outdated Packages
+								{isOpenWrt ? "Known package updates" : "Outdated Packages"}
 							</p>
 							<p className="text-xl font-semibold text-secondary-900 dark:text-white">
-								{host.stats.outdated_packages}
+								{firmwareRow?.needs_update
+									? Math.max(0, host.stats.outdated_packages - 1)
+									: host.stats.outdated_packages}
 							</p>
 						</div>
 					</div>
@@ -2100,7 +2117,7 @@ const HostDetail = () => {
 								Security Updates
 							</p>
 							<p className="text-xl font-semibold text-secondary-900 dark:text-white">
-								{host.stats.security_updates}
+								{isOpenWrt ? "Unclassified" : host.stats.security_updates}
 							</p>
 						</div>
 					</div>

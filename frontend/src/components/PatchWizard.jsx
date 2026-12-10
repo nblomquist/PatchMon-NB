@@ -31,6 +31,7 @@ import {
 } from "react";
 import { useToast } from "../contexts/ToastContext";
 import { formatDate, packagesAPI } from "../utils/api";
+import { hostIsOpenWrt } from "../utils/hostPlatform";
 import {
 	patchingAPI,
 	pollDryRunUntilDone,
@@ -334,26 +335,20 @@ export default function PatchWizard({
 	const targets = useMemo(() => {
 		if (lockHosts) {
 			const preset = presetHosts || [];
-			if (isApprove) {
-				return preset.map((h, i) => {
-					const runId = validationRunIds?.[i];
-					return {
+			return preset.flatMap((h, i) => {
+				if (hostIsOpenWrt(h)) return [];
+				const runId = isApprove ? validationRunIds?.[i] : undefined;
+				return [
+					{
 						id: runId || h.id,
 						hostId: h.id,
 						runId,
 						friendly_name: h.friendly_name,
 						hostname: h.hostname,
 						osType: hostOsType(h),
-					};
-				});
-			}
-			return preset.map((h) => ({
-				id: h.id,
-				hostId: h.id,
-				friendly_name: h.friendly_name,
-				hostname: h.hostname,
-				osType: hostOsType(h),
-			}));
+					},
+				];
+			});
 		}
 		const byId = new Map();
 		for (const q of hostQueries) {

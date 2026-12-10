@@ -84,6 +84,9 @@ func (h *PatchingHandler) SelectionPreview(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *PatchingHandler) selectionReadiness(ctx context.Context, host *models.Host) string {
+	if reason := store.PatchRunRefusal(&host.OSType, host.PackageManager, "patch_all"); reason != "" {
+		return reason
+	}
 	if host.IdentityConflictAt != nil || host.HostIDMismatch() {
 		return "Resolve the host identity conflict before patching"
 	}

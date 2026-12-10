@@ -71,7 +71,11 @@ func (m *Manager) GetPackages() ([]models.Package, error) {
 	case "dnf", "yum":
 		pkgs, err = m.dnfManager.GetPackages()
 	case "apk":
-		pkgs, err = m.apkManager.GetPackages()
+		if pkgmgr.SystemProbe().IsOpenWrt() {
+			pkgs, err = m.openWrtPackages()
+		} else {
+			pkgs, err = m.apkManager.GetPackages()
+		}
 	case "pacman":
 		pkgs, err = m.pacmanManager.GetPackages()
 	case "pkg":

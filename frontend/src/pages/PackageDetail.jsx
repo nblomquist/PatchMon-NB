@@ -29,6 +29,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { usePageRefresh } from "../hooks/usePageRefresh";
 import { formatRelativeTime, packagesAPI } from "../utils/api";
+import { hostIsOpenWrt, OPENWRT_MANAGED } from "../utils/hostPlatform";
 import {
 	isPacmanHost,
 	PACMAN_SELECTED_PATCH_UNSUPPORTED,
@@ -54,7 +55,7 @@ function formatRepoName(name) {
 const isWindowsHost = (host) => isWindowsOs(hostOsType(host));
 
 const isHostPatchable = (host) => {
-	if (isPacmanHost(host)) return false;
+	if (isPacmanHost(host) || hostIsOpenWrt(host)) return false;
 	return isWindowsHost(host)
 		? windowsPatchInfo(host).patchable
 		: !!host.needsUpdate;
@@ -95,7 +96,9 @@ const SourceCell = ({ host }) => {
 };
 
 const UpToDateBadge = ({ host, className = "" }) =>
-	isPendingRestart(host) ? (
+	hostIsOpenWrt(host) ? (
+		<span className={`badge-secondary ${className}`}>No update reported</span>
+	) : isPendingRestart(host) ? (
 		<span
 			className={`${RESTART_REQUIRED_BADGE.className} ${className}`}
 			title={RESTART_REQUIRED_BADGE.title}
@@ -107,6 +110,13 @@ const UpToDateBadge = ({ host, className = "" }) =>
 	);
 
 const NotPatchableTag = ({ host }) => {
+	if (hostIsOpenWrt(host) && host.needsUpdate) {
+		return (
+			<span className="badge-secondary w-fit" title={OPENWRT_MANAGED}>
+				Managed in OpenWrt
+			</span>
+		);
+	}
 	if (isPacmanHost(host) && host.needsUpdate) {
 		return (
 			<Tooltip content={PACMAN_SELECTED_PATCH_UNSUPPORTED}>
@@ -948,7 +958,8 @@ const PackageDetail = () => {
 																			: "Patch"}
 																	</button>
 																) : (isWindowsHost(host) ||
-																		isPacmanHost(host)) &&
+																		isPacmanHost(host) ||
+																		hostIsOpenWrt(host)) &&
 																	host.needsUpdate ? (
 																	<NotPatchableTag host={host} />
 																) : (
