@@ -36,7 +36,7 @@ func TestSecurityPackageSelection(t *testing.T) {
 		}
 	}
 	host.PackageManager = &manager
-	for _, os := range []string{"Windows Server", "FreeBSD"} {
+	for _, os := range []string{"Windows Server", "FreeBSD", "OpenWrt"} {
 		host.OSType = os
 		if _, err := securityPackageNames(host, []db.GetHostPackagesWithPackagesRow{row}, now); err == nil {
 			t.Fatal("accepted unsupported OS", os)

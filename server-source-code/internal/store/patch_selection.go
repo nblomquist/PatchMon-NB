@@ -25,7 +25,10 @@ func securityPackageNames(host *models.Host, rows []db.GetHostPackagesWithPackag
 	if host.PackageManager != nil {
 		manager = strings.ToLower(*host.PackageManager)
 	}
-	if RefusesSelectedPatch(host.PackageManager, "patch_package") {
+	switch PatchRunRefusal(&host.OSType, host.PackageManager, "patch_package") {
+	case OpenWrtPatchUnsupported:
+		return nil, errors.New(OpenWrtPatchUnsupported)
+	case PacmanSelectedPatchUnsupported:
 		return nil, errors.New("security-only patching is unavailable on Arch Linux because partial upgrades are unsupported; use All updates")
 	}
 	// FreeBSD base updates are generically marked security-related by older

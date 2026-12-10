@@ -824,11 +824,11 @@ func (h *RunPatchHandler) ProcessTask(ctx context.Context, t *asynq.Task) error 
 		return nil
 	}
 	// Covers runs queued before the API refused them.
-	if store.RefusesSelectedPatch(run.HostPackageManager, run.PatchType) {
-		if err := h.patchRuns.FailRun(ctx, p.PatchRunID, store.PacmanSelectedPatchUnsupported); err != nil {
+	if reason := store.PatchRunRefusal(run.HostOsType, run.HostPackageManager, run.PatchType); reason != "" {
+		if err := h.patchRuns.FailRun(ctx, p.PatchRunID, reason); err != nil {
 			return err
 		}
-		h.log.Warn("run_patch: selected patching refused on a pacman host, marked failed", "api_id", p.ApiID, "patch_run_id", p.PatchRunID)
+		h.log.Warn("run_patch: patching refused, marked failed", "api_id", p.ApiID, "patch_run_id", p.PatchRunID, "reason", reason)
 		return nil
 	}
 

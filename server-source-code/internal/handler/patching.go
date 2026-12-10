@@ -1941,8 +1941,8 @@ func patchRunRowToMap(id, hostID, jobID, patchType string, pkgName *string, pkgN
 }
 
 func selectedPatchRefusal(host *models.Host, patchType string) *runRequestError {
-	if store.RefusesSelectedPatch(host.PackageManager, patchType) {
-		return badRunRequest(store.PacmanSelectedPatchUnsupported)
+	if reason := store.PatchRunRefusal(&host.OSType, host.PackageManager, patchType); reason != "" {
+		return badRunRequest(reason)
 	}
 	return nil
 }

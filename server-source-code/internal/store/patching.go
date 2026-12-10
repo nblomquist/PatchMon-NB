@@ -88,6 +88,20 @@ func isUCS(osType string) bool {
 // PacmanSelectedPatchUnsupported must match the agent's message for the same refusal.
 const PacmanSelectedPatchUnsupported = "Arch Linux does not support partial upgrades, so PatchMon cannot patch selected packages on this host. Use Patch all."
 
+const OpenWrtPatchUnsupported = "OpenWrt updates are managed on the router"
+
+// PatchRunRefusal is checked both when accepting a request and before dispatch.
+// Use the reported OS: older OpenWrt agents report the same manager as Alpine.
+func PatchRunRefusal(osType, packageManager *string, patchType string) string {
+	if osType != nil && strings.EqualFold(strings.TrimSpace(*osType), "openwrt") {
+		return OpenWrtPatchUnsupported
+	}
+	if RefusesSelectedPatch(packageManager, patchType) {
+		return PacmanSelectedPatchUnsupported
+	}
+	return ""
+}
+
 // RefusesSelectedPatch reports a selected-package run on a pacman host, which would be a partial upgrade.
 func RefusesSelectedPatch(packageManager *string, patchType string) bool {
 	return patchType == "patch_package" && packageManager != nil && *packageManager == "pacman"

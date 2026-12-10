@@ -33,3 +33,18 @@ func TestSelectedPatchRefusal(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenWrtPatchRefusal(t *testing.T) {
+	apk := "apk"
+	for _, patchType := range []string{"patch_package", "patch_all"} {
+		host := &models.Host{OSType: "OpenWrt", PackageManager: &apk}
+		e := selectedPatchRefusal(host, patchType)
+		if e == nil || e.Status != http.StatusBadRequest || e.Body["error"] != store.OpenWrtPatchUnsupported {
+			t.Fatalf("%s: expected an OpenWrt refusal, got %+v", patchType, e)
+		}
+		host.OSType = "Alpine Linux"
+		if e := selectedPatchRefusal(host, patchType); e != nil {
+			t.Fatalf("%s: unexpectedly refused on Alpine: %+v", patchType, e)
+		}
+	}
+}

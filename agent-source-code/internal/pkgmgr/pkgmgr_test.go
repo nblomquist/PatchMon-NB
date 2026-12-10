@@ -108,6 +108,25 @@ func TestDetect(t *testing.T) {
 	}
 }
 
+func TestIsOpenWrt(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		host host
+		want bool
+	}{
+		{"XE3000", host{osRelease: "ID=\"openwrt\"\nID_LIKE=\"lede openwrt\"\n", bins: []string{"apk"}}, true},
+		{"derivative", host{osRelease: "ID=vendor\nID_LIKE=\"lede openwrt\"\n"}, true},
+		{"release marker only", host{paths: map[string]fs.FileMode{"/etc/openwrt_release": 0o644}}, true},
+		{"Alpine", host{osRelease: "ID=alpine\n", bins: []string{"apk"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.host.probe(t).IsOpenWrt(); got != tc.want {
+				t.Fatalf("IsOpenWrt() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // Each supported platform with only its own tools must detect exactly what the
 // PATH-only order did before os-release was consulted.
 func TestDetectUnchangedForSupportedPlatforms(t *testing.T) {

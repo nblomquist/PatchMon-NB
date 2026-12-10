@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -39,6 +40,11 @@ func SystemProbe() Probe {
 // Detect returns apt, dnf, yum, apk, pacman, zypper, pkg, windows or unknown.
 func Detect() string {
 	return SystemProbe().Detect()
+}
+
+// IsOpenWrt distinguishes routers from Alpine even though both can report apk.
+func (p Probe) IsOpenWrt() bool {
+	return p.GOOS == "linux" && (p.exists("/etc/openwrt_release") || slices.Contains(p.osReleaseIDs(), "openwrt"))
 }
 
 var familyByOSID = map[string]string{

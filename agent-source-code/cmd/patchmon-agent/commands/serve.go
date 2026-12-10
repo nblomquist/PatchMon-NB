@@ -29,6 +29,7 @@ import (
 	"patchmon-agent/internal/integrations/docker"
 	"patchmon-agent/internal/logutil"
 	"patchmon-agent/internal/packages"
+	"patchmon-agent/internal/pkgmgr"
 	"patchmon-agent/internal/pkgversion"
 	"patchmon-agent/internal/system"
 	"patchmon-agent/internal/utils"
@@ -2664,6 +2665,11 @@ func runPatch(patchRunID, patchType string, packageNames []string, dryRun bool) 
 	defer patchRunCancels.Delete(patchRunID)
 
 	httpClient := client.New(cfgManager, logger)
+	if pkgmgr.SystemProbe().IsOpenWrt() {
+		const reason = "OpenWrt updates are managed on the router"
+		_ = httpClient.SendPatchOutput(ctx, patchRunID, "failed", "", reason)
+		return errors.New(reason)
+	}
 	packageMgr := packages.New(logger, packages.CacheRefreshConfig{
 		Mode:   cfgManager.GetPackageCacheRefreshMode(),
 		MaxAge: cfgManager.GetPackageCacheRefreshMaxAge(),
