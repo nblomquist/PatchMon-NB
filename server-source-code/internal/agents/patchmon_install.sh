@@ -40,6 +40,50 @@ if [ "$(id -u)" -ne 0 ]; then
    error "This script must be run as root (use sudo)"
 fi
 
+require_running_cron() {
+    command -v crontab >/dev/null 2>&1 || error "No supported init service or crontab found. Install cron before retrying."
+    for _daemon in cron crond; do
+        if pidof "$_daemon" >/dev/null 2>&1 || pgrep -x "$_daemon" >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    if ps -e -o comm= 2>/dev/null | grep -Eq '^[[:space:]]*(cron|crond)[[:space:]]*$'; then
+        return 0
+    fi
+    error "Cannot find a running cron or crond daemon. Start cron and ensure it supports @reboot before retrying."
+}
+
+# Check the fallback before changing configuration or downloading the agent.
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    SERVICE_TYPE="systemd"
+elif [ -d /etc/init.d ] && command -v rc-service >/dev/null 2>&1; then
+    SERVICE_TYPE="openrc"
+elif [ "$(uname -s 2>/dev/null)" = "FreeBSD" ] || [ "${PATCHMON_OS:-linux}" = "freebsd" ]; then
+    SERVICE_TYPE="rc.d"
+else
+    require_running_cron
+    SERVICE_TYPE="crontab"
+fi
+
+install_cron_entry() {
+    # A first-time install may have no root crontab. Any other read error
+    # must stop the install rather than overwrite a table we could not read.
+    if ! _table=$(LC_ALL=C crontab -l 2>&1); then
+        case "$_table" in
+            "no crontab for "*|*"No such file or directory") _table="" ;;
+            *) error "Cannot read the existing crontab: $_table" ;;
+        esac
+    fi
+    _entry="@reboot /usr/local/bin/patchmon-agent serve >/dev/null 2>&1"
+    _table=$(printf '%s\n' "$_table" | sed '\|/usr/local/bin/patchmon-agent[[:space:]]|d') || error "Cannot prepare the PatchMon crontab entry."
+    {
+        if [ -n "$_table" ]; then
+            printf '%s\n' "$_table"
+        fi
+        printf '%s\n' "$_entry"
+    } | crontab - || error "Cron rejected the PatchMon startup entry. Check crontab permissions and @reboot support."
+}
+
 # Verify system datetime and timezone
 verify_datetime() {
     info "Verifying system datetime and timezone..."
@@ -753,10 +797,7 @@ fi
 
 # Step 5: Setup service for WebSocket connection
 # Note: The service will automatically send an initial report on startup (see serve.go)
-# Detect init system and create appropriate service
-# /run/systemd/system exists only when systemd is the running init. The
-# systemctl binary alone is also present when systemd is merely installed.
-if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+if [ "$SERVICE_TYPE" = "systemd" ]; then
     # Systemd is available
     info "Setting up systemd service..."
     
@@ -815,8 +856,7 @@ EOF
         warning "Service may have failed to start. Check status with: systemctl status patchmon-agent"
     fi
     
-    SERVICE_TYPE="systemd"
-elif [ -d /etc/init.d ] && command -v rc-service >/dev/null 2>&1; then
+elif [ "$SERVICE_TYPE" = "openrc" ]; then
     # OpenRC is available (Alpine Linux)
     info "Setting up OpenRC service..."
     
@@ -877,8 +917,7 @@ EOF
         warning "Service may have failed to start. Check status with: rc-service patchmon-agent status"
     fi
     
-    SERVICE_TYPE="openrc"
-elif [ "$(uname -s 2>/dev/null)" = "FreeBSD" ] || [ "$PATCHMON_OS" = "freebsd" ]; then
+elif [ "$SERVICE_TYPE" = "rc.d" ]; then
     # FreeBSD: use rc.d
     info "Setting up FreeBSD rc.d service..."
     RCD_SCRIPT="/usr/local/etc/rc.d/patchmon_agent"
@@ -945,20 +984,11 @@ EOF
         "$RCD_SCRIPT" start
         success "PatchMon Agent service configured"
     fi
-    SERVICE_TYPE="rc.d"
 else
     # No init system detected, use crontab as fallback
     warning "No init system detected (systemd, OpenRC, or FreeBSD). Using crontab for service management."
     
-    # Clean up old crontab entries if they exist
-    if crontab -l 2>/dev/null | grep -q "patchmon-agent"; then
-        warning "Found old crontab entries, removing them..."
-        crontab -l 2>/dev/null | grep -v "patchmon-agent" | crontab -
-        info "Removed old crontab entries"
-    fi
-    
-    # Add crontab entry to run the agent
-    (crontab -l 2>/dev/null; echo "@reboot /usr/local/bin/patchmon-agent serve >/dev/null 2>&1") | crontab -
+    install_cron_entry
     info "Added crontab entry for PatchMon agent"
     
     # Start the agent manually
@@ -966,7 +996,6 @@ else
     success "PatchMon Agent started in background"
     info "WebSocket connection established"
     
-    SERVICE_TYPE="crontab"
 fi
 
 # Installation complete
