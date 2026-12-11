@@ -24,7 +24,7 @@
 - This is the PatchMon-NB fork. Reboot behaviour, safety limits, rollout work,
   and verification notes live in `docs/nb/host-reboot.md`.
 - Two independent Go modules: run Go commands inside `server-source-code/` or
-  `agent-source-code/`, not the repository root. Both require Go 1.26.11.
+  `agent-source-code/`, not the repository root. Both require Go 1.26.12.
   Keep the existing module paths; they are also used in linker version flags.
 - `mise.toml` pins Go, golangci-lint (matching CI), and govulncheck. Run
   `mise install`; use `mise exec -- git commit ...` if the shell has not activated

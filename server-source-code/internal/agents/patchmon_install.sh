@@ -56,6 +56,8 @@ require_running_cron() {
 # Check the fallback before changing configuration or downloading the agent.
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
     SERVICE_TYPE="systemd"
+elif [ "$(readlink /proc/1/exe 2>/dev/null)" = /sbin/procd ] && [ -r /etc/rc.common ] && [ -r /lib/functions/procd.sh ]; then
+    SERVICE_TYPE="procd"
 elif [ -d /etc/init.d ] && command -v rc-service >/dev/null 2>&1; then
     SERVICE_TYPE="openrc"
 elif [ "$(uname -s 2>/dev/null)" = "FreeBSD" ] || [ "${PATCHMON_OS:-linux}" = "freebsd" ]; then
@@ -596,11 +598,77 @@ else
     mkdir -p /etc/patchmon
 fi
 
+remove_openwrt_cron_entry() {
+    [ -f /etc/crontabs/root ] || return 0
+    _table=$(cat /etc/crontabs/root) || error "Cannot read root crontab"
+    _entry='@reboot /usr/local/bin/patchmon-agent serve >/dev/null 2>&1'
+    if printf '%s\n' "$_table" | grep -Fqx "$_entry"; then
+        printf '%s\n' "$_table" | awk -v entry="$_entry" '$0 != entry' | crontab -
+    fi
+}
+
+setup_procd_service() {
+    service=/etc/init.d/patchmon-agent
+    # Stop a supervised instance before taking over any old cron-launched one.
+    if [ -x "$service" ]; then
+        "$service" stop || [ "$("$service" status)" = inactive ] || error "Could not stop procd agent"
+    fi
+    for pid in $(pidof patchmon-agent 2>/dev/null); do
+        [ "$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" = "/usr/local/bin/patchmon-agent serve " ] || continue
+        kill "$pid" || continue
+        for delay in 1 2 3 4 5; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+        done
+        if kill -0 "$pid" 2>/dev/null; then error "Previous agent did not stop"; fi
+    done
+    _init=$(mktemp /etc/init.d/.patchmon-agent.XXXXXX)
+    cat > "$_init" <<'EOF'
+#!/bin/sh /etc/rc.common
+USE_PROCD=1
+START=95
+STOP=10
+
+start_service() {
+    procd_open_instance
+    procd_set_param command /usr/local/bin/patchmon-agent serve
+    procd_set_param env PATCHMON_SUPERVISOR=procd
+    procd_set_param respawn 60 10 5
+    procd_set_param stdout 1
+    procd_set_param stderr 1
+    procd_close_instance
+}
+EOF
+    chmod 755 "$_init"
+    mv -f "$_init" "$service"
+    "$service" start
+    for delay in 1 2 3 4 5; do
+        sleep 1
+        "$service" running && break
+    done
+    "$service" running || error "procd did not start the agent; check logread -e patchmon-agent"
+    "$service" enable
+    # Only migrate the entry written by our cron installer.
+    remove_openwrt_cron_entry
+}
+
 # Check if agent is already configured and working (before we overwrite anything)
 info "Checking if agent is already configured..."
 
+preserve_config=false
 if [ -f /etc/patchmon/config.yml ] && [ -f /etc/patchmon/credentials.yml ]; then
-    if [ -f /usr/local/bin/patchmon-agent ]; then
+    if [ "$SERVICE_TYPE" = procd ]; then
+        # Repair service setup (including former cron installs) even when a
+        # working identity would normally short-circuit the installer.
+        preserve_config=true
+        if [ -x /etc/init.d/patchmon-agent ] && /etc/init.d/patchmon-agent enabled &&
+            /etc/init.d/patchmon-agent running && [ "$(pidof patchmon-agent | wc -w)" -eq 1 ] &&
+            /usr/local/bin/patchmon-agent ping >/dev/null 2>&1; then
+            remove_openwrt_cron_entry
+            success "Existing PatchMon procd service is enabled, running, and connected"
+            exit 0
+        fi
+    elif [ -f /usr/local/bin/patchmon-agent ]; then
         info "Found existing agent configuration"
         info "Testing existing configuration with ping..."
         
@@ -628,49 +696,30 @@ else
 fi
 
 # Step 2: Create configuration files
-info "Creating configuration files..."
+if [ "$preserve_config" = false ]; then
+    info "Creating configuration files..."
+    for file in /etc/patchmon/config.yml /etc/patchmon/credentials.yml; do
+        if [ -f "$file" ]; then
+            backup="$file.backup.$(date +%Y%m%d_%H%M%S)"
+            prune_backups "$file".backup.*
+            mv "$file" "$backup"
+            info "Moved existing file to: $backup"
+        fi
+    done
 
-# Check if config file already exists
-if [ -f "/etc/patchmon/config.yml" ]; then
-    warning "Config file already exists at /etc/patchmon/config.yml"
-    warning "Moving existing file out of the way for fresh installation"
-    
-    # Clean up old config backups (keep only last 3)
-    prune_backups /etc/patchmon/config.yml.backup.*
-    
-    # Move existing file out of the way
-    mv /etc/patchmon/config.yml /etc/patchmon/config.yml.backup.$(date +%Y%m%d_%H%M%S)
-    info "Moved existing config to: /etc/patchmon/config.yml.backup.$(date +%Y%m%d_%H%M%S)"
-fi
+    if [ -f /etc/patchmon/credentials ]; then
+        warning "Removing legacy credentials file"
+        rm -f /etc/patchmon/credentials
+    fi
 
-# Check if credentials file already exists
-if [ -f "/etc/patchmon/credentials.yml" ]; then
-    warning "Credentials file already exists at /etc/patchmon/credentials.yml"
-    warning "Moving existing file out of the way for fresh installation"
-    
-    # Clean up old credential backups (keep only last 3)
-    prune_backups /etc/patchmon/credentials.yml.backup.*
-    
-    # Move existing file out of the way
-    mv /etc/patchmon/credentials.yml /etc/patchmon/credentials.yml.backup.$(date +%Y%m%d_%H%M%S)
-    info "Moved existing credentials to: /etc/patchmon/credentials.yml.backup.$(date +%Y%m%d_%H%M%S)"
-fi
+    HOST_ID_LINE=""
+    case "${PATCHMON_HOST_ID:-}" in
+        ""|*[!A-Za-z0-9-]*) ;;
+        *) HOST_ID_LINE="host_id: \"$PATCHMON_HOST_ID\"" ;;
+    esac
 
-# Clean up old credentials file if it exists (from previous installations)
-if [ -f "/etc/patchmon/credentials" ]; then
-    warning "Found old credentials file, removing it..."
-    rm -f /etc/patchmon/credentials
-    info "Removed old credentials file"
-fi
-
-HOST_ID_LINE=""
-case "${PATCHMON_HOST_ID:-}" in
-    ""|*[!A-Za-z0-9-]*) ;;
-    *) HOST_ID_LINE="host_id: \"$PATCHMON_HOST_ID\"" ;;
-esac
-
-# Create main config file
-cat > /etc/patchmon/config.yml << EOF
+    # Create main config file
+    cat > /etc/patchmon/config.yml << EOF
 # PatchMon Agent Configuration
 # Generated on $(date)
 ${HOST_ID_LINE}
@@ -691,16 +740,16 @@ integrations:
   ssh-proxy-enabled: false
 EOF
 
-# Create credentials file
-cat > /etc/patchmon/credentials.yml << EOF
+    # Create credentials file
+    cat > /etc/patchmon/credentials.yml << EOF
 # PatchMon API Credentials
 # Generated on $(date)
 api_id: "$API_ID"
 api_key: "$API_KEY"
 EOF
 
-chmod 600 /etc/patchmon/config.yml
-chmod 600 /etc/patchmon/credentials.yml
+    chmod 600 /etc/patchmon/config.yml /etc/patchmon/credentials.yml
+fi
 
 # Step 3: Download the PatchMon agent binary using API credentials
 info "Downloading PatchMon agent binary..."
@@ -722,8 +771,13 @@ if [ -f "/usr/local/bin/patchmon-agent" ]; then
     
     # Move existing file out of the way
     AGENT_BACKUP="/usr/local/bin/patchmon-agent.backup.$(date +%Y%m%d_%H%M%S)"
-    mv /usr/local/bin/patchmon-agent "$AGENT_BACKUP"
-    info "Moved existing agent to: $AGENT_BACKUP"
+    if [ "$SERVICE_TYPE" = procd ]; then
+        # Keep a valid executable at the supervised path until the atomic rename.
+        cp -p /usr/local/bin/patchmon-agent "$AGENT_BACKUP"
+    else
+        mv /usr/local/bin/patchmon-agent "$AGENT_BACKUP"
+    fi
+    info "Backed up existing agent to: $AGENT_BACKUP"
 fi
 
 # Clean up old shell script if it exists (from previous installations)
@@ -856,6 +910,8 @@ EOF
         warning "Service may have failed to start. Check status with: systemctl status patchmon-agent"
     fi
     
+elif [ "$SERVICE_TYPE" = "procd" ]; then
+    setup_procd_service
 elif [ "$SERVICE_TYPE" = "openrc" ]; then
     # OpenRC is available (Alpine Linux)
     info "Setting up OpenRC service..."
@@ -986,7 +1042,7 @@ EOF
     fi
 else
     # No init system detected, use crontab as fallback
-    warning "No init system detected (systemd, OpenRC, or FreeBSD). Using crontab for service management."
+    warning "No supported init system detected. Using crontab for service management."
     
     install_cron_entry
     info "Added crontab entry for PatchMon agent"
@@ -1008,6 +1064,8 @@ echo "   • Architecture: $ARCHITECTURE"
 echo "   • Dependencies installed: curl"
 if [ "$SERVICE_TYPE" = "systemd" ]; then
     echo "   • Systemd service configured and running"
+elif [ "$SERVICE_TYPE" = "procd" ]; then
+    echo "   • OpenWrt procd service enabled and running"
 elif [ "$SERVICE_TYPE" = "openrc" ]; then
     echo "   • OpenRC service configured and running"
 elif [ "$SERVICE_TYPE" = "rc.d" ]; then
@@ -1016,7 +1074,9 @@ else
     echo "   • Service configured via crontab"
 fi
 echo "   • API credentials configured and tested"
-echo "   • WebSocket connection established"
+if [ "$SERVICE_TYPE" != procd ]; then
+    echo "   • WebSocket connection established"
+fi
 echo "   • Logs directory: /etc/patchmon/logs"
 
 # Check for moved files and show them
@@ -1040,6 +1100,10 @@ if [ "$SERVICE_TYPE" = "systemd" ]; then
     echo "   • Service status: systemctl status patchmon-agent"
     echo "   • Service logs: journalctl -u patchmon-agent -f"
     echo "   • Restart service: systemctl restart patchmon-agent"
+elif [ "$SERVICE_TYPE" = "procd" ]; then
+    echo "   • Service status: /etc/init.d/patchmon-agent status"
+    echo "   • Service logs: logread -e patchmon-agent"
+    echo "   • Restart service: /etc/init.d/patchmon-agent restart"
 elif [ "$SERVICE_TYPE" = "openrc" ]; then
     echo "   • Service status: rc-service patchmon-agent status"
     echo "   • Service logs: tail -f /etc/patchmon/logs/patchmon-agent.log"

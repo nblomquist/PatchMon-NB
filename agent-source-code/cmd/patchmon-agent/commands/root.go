@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -91,7 +92,11 @@ func initialiseAgent() {
 	}
 	// SECURITY: Use 0750 for log directory (no world access)
 	_ = os.MkdirAll(filepath.Dir(logFile), 0750)
-	logger.SetOutput(&lumberjack.Logger{Filename: logFile, MaxSize: 10, MaxBackups: 5, MaxAge: 14, Compress: true})
+	var output io.Writer = &lumberjack.Logger{Filename: logFile, MaxSize: 10, MaxBackups: 5, MaxAge: 14, Compress: true}
+	if os.Getenv("PATCHMON_SUPERVISOR") == "procd" {
+		output = io.MultiWriter(output, os.Stdout)
+	}
+	logger.SetOutput(output)
 }
 
 // updateLogLevel sets the logger level based on the flag value

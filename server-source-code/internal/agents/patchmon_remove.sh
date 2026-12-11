@@ -74,6 +74,16 @@ info "🗑️  Starting PatchMon Agent Removal..."
 # Step 1: Stop systemd/OpenRC service if it exists
 info "🛑 Stopping PatchMon service..."
 SERVICE_STOPPED=0
+IS_PROCD=0
+if [ "$(readlink /proc/1/exe 2>/dev/null)" = /sbin/procd ]; then
+    IS_PROCD=1
+    if [ -x /etc/init.d/patchmon-agent ]; then
+        /etc/init.d/patchmon-agent disable
+        /etc/init.d/patchmon-agent stop || [ "$(/etc/init.d/patchmon-agent status)" = inactive ] || error "Could not stop procd agent"
+        rm -f /etc/init.d/patchmon-agent
+        SERVICE_STOPPED=1
+    fi
+fi
 
 # Check for systemd service. /run/systemd/system exists only when systemd is the
 # running init; the systemctl binary alone is also present when systemd is
@@ -259,7 +269,17 @@ fi
 
 # Step 2: Remove crontab entries
 info "📅 Removing PatchMon crontab entries..."
-if crontab -l 2>/dev/null | grep -q "patchmon-agent"; then
+remove_openwrt_cron_entry() {
+    [ -f /etc/crontabs/root ] || return 0
+    _table=$(cat /etc/crontabs/root) || error "Cannot read root crontab"
+    _entry='@reboot /usr/local/bin/patchmon-agent serve >/dev/null 2>&1'
+    if printf '%s\n' "$_table" | grep -Fqx "$_entry"; then
+        printf '%s\n' "$_table" | awk -v entry="$_entry" '$0 != entry' | crontab -
+    fi
+}
+if [ "$IS_PROCD" = 1 ]; then
+    remove_openwrt_cron_entry
+elif crontab -l 2>/dev/null | grep -q "patchmon-agent"; then
     warning "Found PatchMon crontab entries, removing them..."
     crontab -l 2>/dev/null | grep -v "patchmon-agent" | crontab -
     success "Crontab entries removed"
@@ -470,7 +490,11 @@ if [ -f "/var/log/patchmon-agent.log" ]; then
     REMAINING_FILES=$((REMAINING_FILES + 1))
 fi
 
-if crontab -l 2>/dev/null | grep -q "patchmon-agent"; then
+if [ "$IS_PROCD" = 1 ]; then
+    if crontab -l 2>/dev/null | grep -Fqx '@reboot /usr/local/bin/patchmon-agent serve >/dev/null 2>&1'; then
+        REMAINING_FILES=$((REMAINING_FILES + 1))
+    fi
+elif crontab -l 2>/dev/null | grep -q "patchmon-agent"; then
     REMAINING_FILES=$((REMAINING_FILES + 1))
 fi
 
@@ -487,7 +511,7 @@ if [ "$SILENT_MODE" -eq 0 ]; then
     echo ""
     printf "%b\n" "${GREEN}📋 Removal Summary:${NC}"
     echo "   • Agent binaries: Removed"
-    echo "   • System services: Removed (systemd/OpenRC/FreeBSD rc.d)"
+    echo "   • System services: Removed"
     echo "   • Configuration files: Removed"
     echo "   • Log files: Removed"
     echo "   • Crontab entries: Removed"

@@ -1,6 +1,6 @@
 module patchmon-agent
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/distribution/reference v0.6.0

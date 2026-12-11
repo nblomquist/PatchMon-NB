@@ -786,7 +786,7 @@ func markRecentUpdate() {
 	logger.Debug("Marked recent update to prevent update loops")
 }
 
-// restartService restarts the patchmon-agent service (supports systemd, OpenRC, and FreeBSD rc.d)
+// restartService restarts the patchmon-agent service using its supervisor.
 func restartService(_ string, _ string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -894,6 +894,21 @@ rm -f "$0"
 	}
 
 	// Detect init system and use appropriate restart command
+	if init, _ := os.Readlink("/proc/1/exe"); init == "/sbin/procd" {
+		const service = "/etc/init.d/patchmon-agent"
+		if _, err := os.Stat(service); err == nil {
+			if os.Getenv("PATCHMON_SUPERVISOR") == "procd" {
+				logger.Info("Exiting so procd can respawn the agent")
+				os.Exit(0)
+			}
+			// A manual update runs outside the service: exiting the CLI would
+			// leave the supervised process running the previous executable.
+			if out, err := exec.CommandContext(ctx, service, "restart").CombinedOutput(); err != nil {
+				return fmt.Errorf("restart procd service: %w: %s", err, out)
+			}
+			return nil
+		}
+	}
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		// Systemd is available
 		// Since we're running inside the service, we can't stop ourselves directly
